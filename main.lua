@@ -3,6 +3,7 @@ foldername = ""
 ----- game state
 vnds = require("vnds/vnds")
 game = {}
+game.window = {}
 game.bg = { w = 256, h = 192 }
 game.spriteStack = { n = 0 }
 game.screen = nil
@@ -14,6 +15,7 @@ game.backlog = { "", n = 1 }
 game.textBuffer = ""
 game.waitUntil = 0
 game.waitingForInput = false
+game.path = ""
 ------ loading state
 load = {}
 ------ current state
@@ -47,11 +49,12 @@ end
 ---------------------------LOVE2D
 
 function love.load()
+    love.resize(love.graphics.getDimensions())
     love.graphics.setDefaultFilter("nearest", "nearest")
-    game.font = love.graphics.newFont("default.ttf")
     game.drawableTextBuffer = love.graphics.newText(game.font, "")
     game.screen = love.graphics.newCanvas(game.bg.w, game.bg.h)
     game.oldScreen = love.graphics.newCanvas(game.bg.w, game.bg.h)
+    love.mouse.setVisible(false)
 end
 
 function love.update(dt)
@@ -139,9 +142,9 @@ function love.draw()
             -- draw text if in game mode
             love.graphics.setColor(0, 0, 0, 0.5)
             h = game.drawableTextBuffer:getHeight()
-            love.graphics.rectangle("fill", 0, 172 - h, 256, h + 20)
+            love.graphics.rectangle("fill", 0, game.window.h - h, game.window.w, h + 20)
             love.graphics.setColor(1, 1, 1, 1)
-            love.graphics.draw(game.drawableTextBuffer, 10, 182 - h)
+            love.graphics.draw(game.drawableTextBuffer, 10, game.window.h - h)
         else
             -- draw choices one at a time in choice mode
             print("sth")
@@ -160,12 +163,14 @@ function love.draw()
         love.graphics.draw(load.thumbnail, 78, 50)
         love.graphics.draw(title, (256 - title:getWidth()) / 2, 125)
     end
+    --love.mouse.setPosition(game.window.w * 0.5, game.window.h * 0.5)
 end
 
 function love.handlers.directorydropped(path)
     -- get the name of the folder for later use
     foldername = string.match(path, "([^/]+)$")
     print(foldername)
+    game.path = foldername
 
     -- allow love.filesystem to follow symlinks
     love.filesystem.setSymlinksEnabled(true)
@@ -193,6 +198,19 @@ function love.handlers.mousepressed()
         game.waitingForInput = false
     elseif state == "choice" then
         print("sth")
+    end
+end
+
+function love.resize(w, h)
+    -- in cases the window was resized, we need to reload the font and such
+    game.window.w = w
+    game.window.h = h
+    scale = w / 256
+    -- load the correct font
+    if love.filesystem.getInfo(game.path .. "/default.ttf") then
+        game.font = love.graphics.newFont(game.path .. "/default.ttf", scale * 12)
+    else
+        game.font = love.graphics.newFont("default.ttf", scale * 12)
     end
 end
 
@@ -323,7 +341,7 @@ function functions.text(args)
     end
 
     -- render the text
-    game.drawableTextBuffer:setf(game.textBuffer, 236, "left")
+    game.drawableTextBuffer:setf(text, game.window.w - 20, "left")
 
     -- if we need to wait for user input, then tel the game and halt the caroutine
     if c ~= "~" and c ~= "@" then
