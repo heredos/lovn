@@ -1,0 +1,3 @@
+[submodule "vnds"]
+	path = vnds
+	url = https://github.com/heredos/vnds-lua.git

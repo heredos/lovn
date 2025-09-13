@@ -1,0 +1,347 @@
+---------------------------GLOBALS
+foldername = ""
+----- game state
+vnds = require("vnds/vnds")
+game = {}
+game.bg = { w = 256, h = 192 }
+game.spriteStack = { n = 0 }
+game.screen = nil
+game.oldScreen = nil
+game.fade = { from = -1, to = 0 }
+game.bgm = nil
+game.sounds = { n = 0 }
+game.backlog = { "", n = 1 }
+game.textBuffer = ""
+game.waitUntil = 0
+game.waitingForInput = false
+------ loading state
+load = {}
+------ current state
+state = "choosing"
+
+---- DEBUG
+function tableString(t)
+    a = ""
+    if type(t) == "table" then
+        a = a .. "{"
+        first = true
+        for k, v in pairs(t) do
+            if not first then
+                a = a .. ", "
+            else
+                first = false
+            end
+            a = a .. k .. " => " .. tableString(t[k])
+        end
+        a = a .. "}"
+        return a
+    end
+    if type(t) == "string" then
+        return "\"" .. t .. "\""
+    end
+    return tostring(t)
+end
+
+----DEBUG END
+
+---------------------------LOVE2D
+
+function love.load()
+    love.graphics.setDefaultFilter("nearest", "nearest")
+    game.font = love.graphics.newFont("default.ttf")
+    game.drawableTextBuffer = love.graphics.newText(game.font, "")
+    game.screen = love.graphics.newCanvas(game.bg.w, game.bg.h)
+end
+
+function love.update(dt)
+    -- update function
+    if state == "game" then
+        if vnds.loading then
+            state = "loading"
+        end
+
+        if game.waitUntil < love.timer.getTime() and not game.waitingForInput then
+            a, b = coroutine.running()
+            if a ~= vnds.interpreterRoutine then
+                coroutine.resume(vnds.interpreterRoutine)
+            end
+        else
+            --print("Time is: " ..
+            --tostring(love.timer.getTime()) ..
+            --".\nare we currently waiting? " ..
+            --tostring(game.waitingForInput) .. ", or waiting until: " .. tostring(game.waitUntil))
+        end
+    end
+
+    if state == "loading" then
+        if not vnds.loading then
+            state = "game"
+        end
+    end
+
+    -- update audio
+    i = 1
+    while i <= game.sounds.n do
+        if game.sounds[i].times ~= 0 then
+            if not game.sounds[i].source:isPlaying() then
+                print("sound n°: " .. i)
+                game.sounds[i].source:play()
+                game.sounds[i].times = game.sounds[i].times - 1
+            end
+        end
+        i = i + 1
+    end
+
+    if game.bgm ~= nil then
+        if not game.bgm:isPlaying() then
+            game.bgm:play()
+        end
+    end
+end
+
+function love.draw()
+    -- scale the screen to the correct ratio
+    w = love.graphics.getWidth()
+    h = love.graphics.getHeight()
+    scale = w / 256
+    w = w * scale
+    h = h * scale
+    love.graphics.scale(scale, scale)
+
+    -- set the correct blend mode
+    love.graphics.setBlendMode("alpha", "alphamultiply")
+
+    -- draw the game elements if in game mode
+    if state == "game" or state == "choice" then
+        --old grapbhics code:
+        --[[
+        if game.bg.image then
+            --print("background image at " .. game.bg.file .. ": is " .. tableString(game.bg.image))
+            love.graphics.draw(game.bg.image, 0, 0)
+        end
+        i = 1
+        while i <= game.spriteStack.n do
+            --print("image " .. i .. " at " .. game.spriteStack[i].path .. ": is " ..
+            --    tableString(game.spriteStack[i].image))
+            love.graphics.draw(game.spriteStack[i].image, game.spriteStack[i].x, game.spriteStack[i].y)
+            i = i + 1
+        end
+        ]] --
+        --new graphics code
+        love.graphics.draw(game.screen, 0, 0)
+        love.graphics.scale(1 / scale, 1 / scale)
+        if state == "game" then
+            -- draw text if in game mode
+            love.graphics.setColor(0, 0, 0, 0.5)
+            h = game.drawableTextBuffer:getHeight()
+            love.graphics.rectangle("fill", 0, 172 - h, 256, h + 20)
+            love.graphics.setColor(1, 1, 1, 1)
+            love.graphics.draw(game.drawableTextBuffer, 10, 182 - h)
+        else
+            -- draw choices one at a time in choice mode
+            print("sth")
+        end
+    end
+
+    -- tell the player to drop a directory if in choosing mode
+    if state == "choosing" then
+        love.graphics.printf("please drag'n drop a VNDS folder in this window", 0, 92, 256, "center")
+    end
+
+    -- draw the loading screen if in loading mode
+    if state == "loading" then
+        love.graphics.setColor(1, 1, 1, 1)
+        title = love.graphics.newText(love.graphics.newFont(8), load.title)
+        love.graphics.draw(load.thumbnail, 78, 50)
+        love.graphics.draw(title, (256 - title:getWidth()) / 2, 125)
+    end
+end
+
+function love.handlers.directorydropped(path)
+    -- get the name of the folder for later use
+    foldername = string.match(path, "([^/]+)$")
+    print(foldername)
+
+    -- allow love.filesystem to follow symlinks
+    love.filesystem.setSymlinksEnabled(true)
+
+    -- begin by symlinking the dropped path into the game's data directory
+    os.execute("ln -s \"" .. path .. "\" \"" .. love.filesystem.getSaveDirectory() .. "\"")
+
+    -- load the correct font
+    if love.filesystem.getInfo(foldername .. "/default.ttf") then
+        game.font = love.graphics.newFont(foldername .. "/default.ttf")
+    end
+
+    -- set the icon, title and thumbnail and begin loading
+    -- love.window.setIcon(love.image.newImageData(foldername .. "/icon.png"))
+    --load.thumbnail = love.graphics.newImage(foldername .. "/thumbnail.png")
+    vnds.init(love.filesystem.getSaveDirectory() .. "/" .. foldername, functions)
+    load.title = vnds.title
+    love.window.setTitle(vnds.title)
+    state = "loading"
+    vnds.load()
+end
+
+function love.handlers.mousepressed()
+    if state == "game" then
+        game.waitingForInput = false
+    elseif state == "choice" then
+        print("sth")
+    end
+end
+
+---------------------------VNDS
+functions = {}
+function functions.bgload(args)
+    spacepos = string.find(args, " ")
+    if spacepos then
+        file = string.sub(args, 1, spacepos - 1)
+        fade = string.sub(args, spacepos + 1)
+    else
+        file = args
+        fade = "16"
+    end
+    game.bg.file = file
+    --old
+    game.bg.oldImage = game.bg.image
+    game.bg.image = love.graphics.newImage(foldername .. "/background/" .. game.bg.file)
+    --
+    --new
+    love.graphics.setCanvas(game.screen)
+    love.graphics.draw(love.graphics.newImage(foldername .. "/background/" .. game.bg.file), 0, 0)
+    love.graphics.setCanvas()
+    --
+    functions.delay(fade)
+end
+
+function functions.setimg(args)
+    file, x, y = args:match("^(%S+)%s+(%S+)%s+(%S+)$")
+    x = tonumber(x)
+    y = tonumber(y)
+    print("file: " .. file .. ", x: " .. x .. ", y: " .. y)
+    game.spriteStack.n = game.spriteStack.n + 1
+    image = love.graphics.newImage(foldername .. "/foreground/" .. file)
+    game.spriteStack[game.spriteStack.n] = {
+        --old
+        image = image,
+        --
+        path = file,
+        x = x,
+        y = y,
+    }
+    --new
+    love.graphics.setCanvas(game.screen)
+    love.graphics.draw(image, x, y)
+    love.graphics.setCanvas()
+    --
+end
+
+function functions.sound(args)
+    file, times = args:match("^(%S+)%s+(%S+)$")
+    -- if no time was specified, it means we only need to play it once
+    if file == nil then file = args end
+    if times == nil then
+        times = 1
+    end
+
+    -- clear the sounds if needed
+    if file == "~" then
+        i = 1
+        while i <= game.sounds.n do
+            game.sounds[i].source:stop()
+            game.sounds[i] = nil
+            i = i + 1
+        end
+        game.sounds.n = 0
+        return
+    end
+
+
+    print("sound: " .. foldername .. "/sound/" .. file .. " playing " .. times .. " times")
+
+    -- load sound effect
+    s = love.audio.newSource(foldername .. "/sound/" .. file, "static")
+    if s == nil then
+        print("ERROR: undefined sound " .. file)
+        return
+    end
+    game.sounds[game.sounds.n + 1] = {}
+    game.sounds[game.sounds.n + 1].source = s
+    game.sounds[game.sounds.n + 1].times = times - 1
+    print("b")
+    game.sounds.n = game.sounds.n + 1
+
+    -- play sound effect
+    s = game.sounds[game.sounds.n].source
+    print("s:" .. tostring(s))
+    s:play()
+    print("c")
+end
+
+function functions.music(args)
+    print(args)
+    -- stop previous music
+    if game.bgm then game.bgm:stop() end
+    game.bgm = nil
+
+    -- play new music if required
+    if args ~= "~" then
+        print(foldername .. "/sound/" .. args)
+        game.bgm = love.audio.newSource(foldername .. "/sound/" .. args, "stream")
+        print("b")
+        game.bgm:play()
+        print("c")
+    end
+end
+
+function functions.text(args)
+    -- add new text to the game
+
+    --parse the first character to know how to act
+    c = string.sub(args, 1, 1)
+    text = args
+
+    -- if a special character was entered, trim it
+    if c == "~" or c == "!" or c == "@" then
+        text = string.sub(args, 2)
+    end
+
+    -- if the special character allows text, add that text to the buffer
+    if c ~= "~" and c ~= "!" then
+        game.textBuffer = game.textBuffer .. text
+    end
+
+    -- render the text
+    game.drawableTextBuffer:setf(game.textBuffer, 236, "left")
+
+    -- if we need to wait for user input, then tel the game and halt the caroutine
+    if c ~= "~" and c ~= "@" then
+        game.waitingForInput = true
+        coroutine.yield()
+    end
+
+    -- add a newline for later
+    game.textBuffer = game.textBuffer .. "\n"
+end
+
+function functions.delay(args)
+    -- tell the game loop to rest for a while
+
+    -- converrt args to an integer
+    wait = tonumber(args)
+
+    -- get current time
+    now = love.timer.getTime()
+
+    game.waitUntil = now + (wait / 60)
+    game.waitingForInput = false
+
+    --debugging
+    print("waiting from " .. now .. " to " .. game.waitUntil)
+    a, b = coroutine.running()
+    print("current " .. tostring(a) .. ". is it the main one? " .. tostring(b))
+    print("we need to stop " .. tostring(vnds.interpreterRoutine))
+
+    coroutine.yield()
+end
