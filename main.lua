@@ -7,7 +7,7 @@ game.bg = { w = 256, h = 192 }
 game.spriteStack = { n = 0 }
 game.screen = nil
 game.oldScreen = nil
-game.fade = { from = -1, to = 0 }
+game.fade = { from = -1, duration = 0 }
 game.bgm = nil
 game.sounds = { n = 0 }
 game.backlog = { "", n = 1 }
@@ -51,6 +51,7 @@ function love.load()
     game.font = love.graphics.newFont("default.ttf")
     game.drawableTextBuffer = love.graphics.newText(game.font, "")
     game.screen = love.graphics.newCanvas(game.bg.w, game.bg.h)
+    game.oldScreen = love.graphics.newCanvas(game.bg.w, game.bg.h)
 end
 
 function love.update(dt)
@@ -128,6 +129,10 @@ function love.draw()
         end
         ]] --
         --new graphics code
+        alpha = (love.timer.getTime() - game.fade.from) / game.fade.duration
+        if alpha > 1 then alpha = 1 end
+        love.graphics.draw(game.oldScreen, 0, 0)
+        love.graphics.setColor(1, 1, 1, alpha)
         love.graphics.draw(game.screen, 0, 0)
         love.graphics.scale(1 / scale, 1 / scale)
         if state == "game" then
@@ -204,15 +209,20 @@ function functions.bgload(args)
     end
     game.bg.file = file
     --old
-    game.bg.oldImage = game.bg.image
-    game.bg.image = love.graphics.newImage(foldername .. "/background/" .. game.bg.file)
+    --game.bg.oldImage = game.bg.image
+    --game.bg.image = love.graphics.newImage(foldername .. "/background/" .. game.bg.file)
     --
     --new
+    -- keep the old image for the dade
+    love.graphics.setCanvas(game.oldScreen)
+    love.graphics.draw(game.screen, 0, 0)
+    -- and set up a new screen
     love.graphics.setCanvas(game.screen)
     love.graphics.draw(love.graphics.newImage(foldername .. "/background/" .. game.bg.file), 0, 0)
     love.graphics.setCanvas()
+    game.fade = { from = love.timer.getTime(), duration = (fade / 60.0) }
     --
-    functions.delay(fade)
+    --functions.delay(fade)
 end
 
 function functions.setimg(args)
