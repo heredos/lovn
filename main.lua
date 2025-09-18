@@ -16,6 +16,7 @@ game.textBuffer = ""
 game.waitUntil = 0
 game.waitingForInput = false
 game.path = ""
+game.choices = { n = 0 }
 ------ loading state
 load = {}
 ------ current state
@@ -52,6 +53,7 @@ function love.load()
     love.resize(love.graphics.getDimensions())
     love.graphics.setDefaultFilter("nearest", "nearest")
     game.drawableTextBuffer = love.graphics.newText(game.font, "")
+    game.drawableChoiceBuffer = love.graphics.newText(game.font, "")
     game.screen = love.graphics.newCanvas(game.bg.w, game.bg.h)
     game.oldScreen = love.graphics.newCanvas(game.bg.w, game.bg.h)
     love.mouse.setVisible(false)
@@ -137,7 +139,7 @@ function love.draw()
         love.graphics.draw(game.oldScreen, 0, 0)
         love.graphics.setColor(1, 1, 1, alpha)
         love.graphics.draw(game.screen, 0, 0)
-        love.graphics.scale(1 / scale, 1 / scale)
+        love.graphics.origin()
         if state == "game" then
             -- draw text if in game mode
             love.graphics.setColor(0, 0, 0, 0.5)
@@ -147,7 +149,20 @@ function love.draw()
             love.graphics.draw(game.drawableTextBuffer, 10, game.window.h - h)
         else
             -- draw choices one at a time in choice mode
-            print("sth")
+
+            --bg
+            love.graphics.setColor(0, 0, 0, 0.5)
+            love.graphics.rectangle("fill", 0, 0, game.window.w, game.window.h)
+            --left and right arrows
+            love.graphics.setColor(1, 1, 1, 1)
+            mid = game.window.h / 2
+            add = game.window.w / 10
+            love.graphics.line(add, mid + add, add * 0.1, mid, add, mid - add)
+            love.graphics.line(add * 9, mid + add, add * 9.9, mid, add * 9, mid - add)
+            --text
+            w = game.drawableChoiceBuffer:getWidth()
+            h = game.drawableChoiceBuffer:getHeight()
+            love.graphics.draw(game.drawableChoiceBuffer, add, (game.window.h - h) / 2)
         end
     end
 
@@ -179,9 +194,7 @@ function love.handlers.directorydropped(path)
     os.execute("ln -s \"" .. path .. "\" \"" .. love.filesystem.getSaveDirectory() .. "\"")
 
     -- load the correct font
-    if love.filesystem.getInfo(foldername .. "/default.ttf") then
-        game.font = love.graphics.newFont(foldername .. "/default.ttf")
-    end
+    game.reloadFont()
 
     -- set the icon, title and thumbnail and begin loading
     -- love.window.setIcon(love.image.newImageData(foldername .. "/icon.png"))
@@ -194,10 +207,17 @@ function love.handlers.directorydropped(path)
 end
 
 function love.handlers.mousepressed()
+    print(state)
     if state == "game" then
         game.waitingForInput = false
     elseif state == "choice" then
-        print("sth")
+        if love.mouse.getX() < game.window.w / 10 then
+            game.showChoice(game.choices.selected - 1)
+        elseif love.mouse.getX() > game.window.w * 0.9 then
+            game.showChoice(game.choices.selected + 1)
+        else
+            game.selectChoice()
+        end
     end
 end
 
@@ -206,12 +226,45 @@ function love.resize(w, h)
     game.window.w = w
     game.window.h = h
     scale = w / 256
+    game.reloadFont()
+end
+
+---------------------------game routines
+
+function game.reloadFont()
     -- load the correct font
     if love.filesystem.getInfo(game.path .. "/default.ttf") then
         game.font = love.graphics.newFont(game.path .. "/default.ttf", scale * 12)
     else
         game.font = love.graphics.newFont("default.ttf", scale * 12)
     end
+    if (game.drawableChoiceBuffer ~= nil) then
+        game.drawableChoiceBuffer:setFont(game.font)
+    end
+    if (game.drawableTextBuffer ~= nil) then
+        game.drawableTextBuffer:setFont(game.font)
+    end
+end
+
+function game.enableChoiceMode()
+    -- set the text to be drawn:
+    game.showChoice(1)
+    state = "choice"
+    -- show the mose:
+    love.mouse.setVisible(true)
+end
+
+function game.showChoice(num)
+    game.choices.selected = ((num - 1) % game.choices.n) + 1
+    print("new selection: " .. game.choices.n)
+    game.drawableChoiceBuffer:setf(game.choices[game.choices.selected].desc, game.window.w * 0.8, "center")
+end
+
+function game.selectChoice()
+    state = "game"
+    tmp = game.choices[game.choices.selected]
+    love.mouse.setVisible(false)
+    game.choices.func(tmp.args)
 end
 
 ---------------------------VNDS
@@ -372,4 +425,36 @@ function functions.delay(args)
     print("we need to stop " .. tostring(vnds.interpreterRoutine))
 
     coroutine.yield()
+end
+
+function functions.choice(args)
+    -- parse args
+    print(args)
+    game.choices = { n = 0 }
+    key, rest = args:gmatch("([^|]+)|(.*)")()
+    nrest = rest
+    while key ~= nil do
+        print(key)
+        rest = nrest
+        game.choices.n = game.choices.n + 1
+        game.choices[game.choices.n] = { desc = key, args = { game.choices.n } }
+        key, nrest = rest:gmatch("([^|]+)|(.*)")()
+    end
+
+    print(rest)
+    game.choices.n = game.choices.n + 1
+    game.choices[game.choices.n] = { desc = rest, args = { game.choices.n } }
+    print(game.choices.n)
+
+    -- create a function that gets called when a choice is selected
+    local function temp(args)
+        coroutine.resume(vnds.interpreterRoutine, args[1])
+    end
+
+    --set the finction as the callback and yield
+    game.choices.func = temp
+    game.enableChoiceMode()
+    a = coroutine.yield()
+    vnds.vars.selected = a
+    print("selected: " + a)
 end
