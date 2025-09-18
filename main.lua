@@ -264,6 +264,7 @@ function game.selectChoice()
     state = "game"
     tmp = game.choices[game.choices.selected]
     love.mouse.setVisible(false)
+    print("maya")
     game.choices.func(tmp.args)
 end
 
@@ -448,6 +449,7 @@ function functions.choice(args)
 
     -- create a function that gets called when a choice is selected
     local function temp(args)
+        print("mayb")
         coroutine.resume(vnds.interpreterRoutine, args[1])
     end
 
@@ -455,6 +457,8 @@ function functions.choice(args)
     game.choices.func = temp
     game.enableChoiceMode()
     a = coroutine.yield()
-    vnds.vars.selected = a
-    print("selected: " + a)
+    print(a)
+    -- hacky but why not
+    vnds.functions.setvar("selected = " .. tostring(a))
+    print("selected: " .. tostring(a))
 end
